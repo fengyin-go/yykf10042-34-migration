@@ -28,8 +28,11 @@ class MaintenanceService(BaseModuleService):
                     return True
         return False
 
-    def _run_action(self, entry_id: int, action: str) -> tuple[dict[str, Any] | None, str]:
-        entry = store.find(self.MODULE, entry_id)
+    def _run_action(
+        self, entry_id: int, action: str, rows=None
+    ) -> tuple[dict[str, Any] | None, str]:
+        current = store.rows(self.MODULE) if rows is None else rows
+        entry = next((row for row in current if row.get("id") == entry_id), None)
         if entry is None:
             return None, f"{self.ENTITY} {entry_id} 不存在或已归档"
         target = self.ACTION_RULES.get(action)

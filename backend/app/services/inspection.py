@@ -32,8 +32,11 @@ class InspectionService(BaseModuleService):
         return sum(1 for b in beacon_rows
                    if b.get("所属航道") in waterway_names and b.get("status") == "已确认")
 
-    def _run_action(self, entry_id: int, action: str) -> tuple[dict[str, Any] | None, str]:
-        entry = store.find(self.MODULE, entry_id)
+    def _run_action(
+        self, entry_id: int, action: str, rows=None
+    ) -> tuple[dict[str, Any] | None, str]:
+        current = store.rows(self.MODULE) if rows is None else rows
+        entry = next((row for row in current if row.get("id") == entry_id), None)
         if entry is None:
             return None, f"{self.ENTITY} {entry_id} 不存在或已归档"
         target = self.ACTION_RULES.get(action)
@@ -41,7 +44,7 @@ class InspectionService(BaseModuleService):
             return None, f"动作「{action}」不属于{self.MODULE}可执行范围"
         if target == "已确认":
             count = self.linked_beacon_count(str(entry.get("巡检路线", "")))
-            entry["异常项数"] = int(entry.get("异常项数", 0))
+            entry["异常项数"] = int(entry.get("异常项数") or 0)
             entry["abnormal"] = entry["异常项数"] > 0
         entry["status"] = target
         entry["pending"] = target not in ("已确认", self.STATUS_ORDER[-1])

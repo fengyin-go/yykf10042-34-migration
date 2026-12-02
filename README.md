@@ -71,6 +71,41 @@ npm run dev
 | 太阳能板 | `panel` | 太阳能板 | 板体编号、额定功率、清洁日期 |
 | 通信检查 | `commcheck` | 通信检查 | 检查时间、通信设备、信号质量 |
 
+
+## 航次记录迁移（船舶轨迹）
+
+船舶轨迹原先按模块保存整份 JSON（`modules.vessel`）。为逐航次保留路线审核与更正历史，
+提供一份可独立更新的航次记录：
+
+| 层 | 位置 | 作用 |
+| --- | --- | --- |
+| 旧整表入口 | `modules.vessel` | 旧页面、列表、导出与回退后的事实来源，始终保留 |
+| 航次记录 | `__voyage_catalog` | 每个航次一行，按 `voyage_id` 可独立更新 |
+| 修订历史 | `__voyage_revisions` | 每次受理/更正追加一条，保留逐航次的变更来源 |
+| 回退归档 | `__vessel_voyage_archive` | 回退时归档的航次行与修订行，凭据仍可从归档找回航次 |
+
+- 迁移校验凭据：航次上写入 `航次迁移校验`（由航次身份派生，内容更正不会改变它）。
+  上线和回退环境都用它找回“实际采用的历史航次”，因此回退后再迁移仍是同一凭据。
+- 迁移是逐行短事务：搬移途中受理的更正会先落在旧 JSON，再写当前航次和修订；
+  两条记录在同一 SQLite 事务提交，不会变成第二个航次。
+- 路线审核：途经 `X6` 的航次会在巡检路线里生成一条 `审核来源=航次迁移` 的待办，
+  带 `实际采用航次`、`航次迁移校验`、`审核通过时间`；受理时按凭据定位航次，
+  沿用原通过时间继续办理。旧库若已有同航次的迁移待办则就地同步，不重复新建。
+- 回退：撤掉独立航次表并归档，旧 `modules.vessel` 不变；旧页面仍能看到切换期间
+  已受理的更正，重复迁移/回退不会新增航次，也不会重复归档同一行。
+
+接口：
+
+```text
+GET  /api/vessel/voyages/status          航次记录、修订、待办与最近迁移/回退凭据
+GET  /api/vessel/voyages/credential?credential=VMP-…&voyage=V28
+POST /api/vessel/voyages/migrate         迁移（可重复执行）
+POST /api/vessel/voyages/rollback        回退到旧入口（保留归档）
+```
+
+前端 `航次迁移` 模块（`/voyages`）提供迁移/回退按钮、航次凭据表、凭据找回与归档查询。
+回归脚本：`cd backend && .venv/bin/python tests/test_voyage_migration.py`。
+
 ## 约定
 
 - 全部模块共享`frontend/src/views/WorkbenchView.vue|tsx`和一套资源路由。

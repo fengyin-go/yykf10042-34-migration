@@ -36,5 +36,12 @@ def overview() -> dict[str, object]:
 
 # 资源路由含 /api/{module}，必须放在 health / overview 之后注册，
 # 否则固定路径会被动态路径抢先匹配。
+# 固定子路径（如 /api/vessel/voyages/status）也必须先于资源路由注册，
+# 否则会被 /api/{module}/{entry_id} 当成 entry_id 解析。
+from app.routers import vessel_voyages
+
+app.include_router(vessel_voyages.router)
 for module in ROUTERS:
+    if module is vessel_voyages:
+        continue
     app.include_router(module.router)

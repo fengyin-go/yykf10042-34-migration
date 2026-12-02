@@ -45,17 +45,19 @@ class BaseModuleService:
         return store.find(self.MODULE, entry_id)
 
     def create_entry(self, values: dict[str, Any]) -> tuple[dict[str, Any] | None, list[str]]:
-        with store.edit(self.MODULE):
-            return self._create_entry(values)
+        with store.edit(self.MODULE) as rows:
+            return self._create_entry(values, rows)
 
-    def _create_entry(self, values: dict[str, Any]) -> tuple[dict[str, Any] | None, list[str]]:
+    def _create_entry(
+        self, values: dict[str, Any], rows: list[dict[str, Any]] | None = None
+    ) -> tuple[dict[str, Any] | None, list[str]]:
         missing = [
             field for field in self.REQUIRED_FIELDS
             if not str(values.get(field) or "").strip()
         ]
         if missing:
             return None, missing
-        rows = store.rows(self.MODULE)
+        rows = rows if rows is not None else store.rows(self.MODULE)
         entry = {"id": max((int(row.get("id", 0)) for row in rows), default=0) + 1}
         entry.update({field: values.get(field) for field in self.LIST_FIELDS})
         entry["status"] = self.STATUS_ORDER[0]
@@ -65,11 +67,26 @@ class BaseModuleService:
         return entry, []
 
     def run_action(self, entry_id: int, action: str) -> tuple[dict[str, Any] | None, str]:
-        with store.edit(self.MODULE):
-            return self._run_action(entry_id, action)
+        with store.edit(self.MODULE) as rows:
+            return self._run_action(entry_id, action, rows)
 
-    def _run_action(self, entry_id: int, action: str) -> tuple[dict[str, Any] | None, str]:
-        entry = store.find(self.MODULE, entry_id)
+    def _apply_transition(
+        self, entry: dict[str, Any], action: str
+    ) -> tuple[dict[str, Any] | None, str]:
+        """动作受理的公共部分；子类可以只覆盖自己的领域检查。"""
+        target = self.ACTION_RULES.get(action)
+        if target is None:
+            return None, f"动作「{action}」不属于{self.MODULE}可执行范围"
+        entry["status"] = target
+        entry["pending"] = target not in ("已确认", self.STATUS_ORDER[-1])
+        entry["abnormal"] = action in self.NEGATIVE_ACTIONS
+        return entry, f"{self.ENTITY}已{action}"
+
+    def _run_action(
+        self, entry_id: int, action: str, rows: list[dict[str, Any]] | None = None
+    ) -> tuple[dict[str, Any] | None, str]:
+        current = store.rows(self.MODULE) if rows is None else rows
+        entry = next((row for row in current if row.get("id") == entry_id), None)
         if entry is None:
             return None, f"{self.ENTITY} {entry_id} 不存在或已归档"
         target = self.ACTION_RULES.get(action)
@@ -83,10 +100,7 @@ class BaseModuleService:
             if any(row.get(field) == entry[field] and row['status'] == hold['source_status']
                    for row in store.rows(hold['source'])):
                 return None, hold['message']
-        entry["status"] = target
-        entry["pending"] = target not in ("已确认", self.STATUS_ORDER[-1])
-        entry["abnormal"] = action in self.NEGATIVE_ACTIONS
-        return entry, f"{self.ENTITY}已{action}"
+        return self._apply_transition(entry, action)
 
     def domain_snapshot(self) -> dict[str, Any]:
         """返回本模块的状态统计与业务对象，供其他模块读取。"""
